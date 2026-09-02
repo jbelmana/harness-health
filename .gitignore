@@ -1,0 +1,8 @@
+state/
+logs/
+.env
+manifest.sha256
+
+# The operator's live roster — machine-specific, never committed.
+# config.example.json is the shape; copy it to config.json and edit.
+config.json

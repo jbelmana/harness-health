@@ -1,0 +1,102 @@
+{
+  "_note": "THE SHIPPED EXAMPLE. Copy it to config.json (gitignored) and replace every roster with your own box. Paths may use a leading ~/ — lib/config.js expands it before any check sees it. Every check module is also directly overridable from here, so the suite never has to touch the machine it runs on.",
+
+  "harnessRepo": null,
+  "manifestGlobs": ["scripts", "skills"],
+
+  "_expectedExits": "checks/fleet.js: exit codes that are a job DOING its job, not failing. bin/run-checks.js exits 2 by design when reds were found and notified (EXIT.red), and tier2/closeout-truth.js exits 2 on a FAIL verdict it successfully computed — flagging those as fleet failures double-reports every red day. Codes not listed here stay policed; malformed entries raise a loud config-defect red and exempt nothing.",
+  "expectedExits": {
+    "com.jason.harness-health": [2],
+    "com.example.closeout-truth": [2]
+  },
+
+  "_ownedLaunchdPrefixes": "checks/fleet.js: the launchd label prefixes THIS operator owns. `com.jason.` is kept because that is the reverse-DNS namespace of this tool's own installed job (`com.jason.harness-health`, see install.sh and launchd/); drop it if you rename the job. Anchored on `com.<owner>.` so `com.examplevendor.thing` is not adopted. Vendor daemons are the overwhelming majority of `launchctl list` and most sit at a negative status by design; reporting them buries the handful of actionable rows under noise nobody can act on, and a notifier that cries wolf is a notifier that gets muted. EMPTY MEANS NOTHING IS POLICED, and fleet says so out loud rather than passing quietly.",
+  "ownedLaunchdPrefixes": ["com.jason.", "com.example."],
+
+  "_mirrorPairs": "truth = the home that OWNS the content — usually a skill pack, but harness-health-check.js is owned by THIS repo (hooks/), which is why the coverage guard below cannot see it: tests/mirror-coverage.test.js enumerates pack twins only, and a pair whose truth is a standalone repo is invisible to that enumeration. It is declared here deliberately. copy = the installed twin under ~/.claude. Skill pairs are DIRECTORY homes, never a lone SKILL.md — checks/manifest.js homeState() hashes a whole dir, and a skill carrying a references/ dir has files in BOTH homes that a file-level pair silently leaves unwatched. Symlinked ~/.claude/skills entries are excluded by construction: one file, one home, nothing to diverge. Only a real directory can drift, and most pairs are byte-identical today — which is exactly the state in which drift starts silently, so watching begins before it does. A skill with only ONE home is deliberately absent: a pair declared over a single home reports a permanent 'mirror copy missing'. COVERAGE IS NOT A CLAIM MADE HERE — tests/mirror-coverage.test.js enumerates the real-dir twins on disk and FAILS if any is in neither mirrorPairs nor mirrorExclusions, so a new twin breaks the suite instead of going stale in this note.",
+  "mirrorPairs": [
+    {
+      "name": "example-skill-a",
+      "truth": "~/src/skill-packs/packs/example-pack-one/skills/example-skill-a",
+      "copy": "~/.claude/skills/example-skill-a"
+    },
+    {
+      "name": "example-skill-b",
+      "truth": "~/src/skill-packs/packs/example-pack-one/skills/example-skill-b",
+      "copy": "~/.claude/skills/example-skill-b"
+    },
+    {
+      "name": "example-skill-c",
+      "truth": "~/src/skill-packs/packs/example-pack-two/skills/example-skill-c",
+      "copy": "~/.claude/skills/example-skill-c"
+    },
+    {
+      "name": "packs-sync-check.js",
+      "truth": "~/src/skill-packs/hooks/packs-sync-check.js",
+      "copy": "~/.claude/hooks/packs-sync-check.js"
+    },
+    {
+      "name": "harness-health-check.js",
+      "truth": "~/src/harness-health/hooks/harness-health-check.js",
+      "copy": "~/.claude/hooks/harness-health-check.js"
+    }
+  ],
+
+  "_mirrorExclusions": "Real-directory twins that deliberately get NO pair, each with the reason. Read by tests/mirror-coverage.test.js, which treats an excluded name as declared — an exclusion is a decision on the record, not a silence. Excluding something whose pack copy IS truth would hide real drift, so each reason must say why the pack is not the source of truth.",
+  "mirrorExclusions": [
+    {
+      "name": "example-skill-vendored",
+      "reason": "The pack copy is a stale VENDORED SNAPSHOT, not truth: the installed ~/.claude copy byte-matches a local patch directory that is downstream of the published package, while the pack carries an older hash. Truth for this skill is the package -> local-patch chain, so a pack pair would report 'copy newer than declared source of truth' forever and train the operator to ignore mirror reds."
+    }
+  ],
+
+  "smokeExec": ["harness-health-check.js"],
+
+  "_heartbeats": "Log path read out of the script itself, never guessed. 192h = 8 days: a weekly job can skip one week without that being a symptom yet.",
+  "heartbeats": [
+    { "file": "~/.claude/logs/example-weekly-job.log", "maxAgeHours": 192 }
+  ],
+
+  "_aliases": "Declared symlinks that must remain symlinks. Each row is {path, target} and target is compared LITERALLY, not resolved: a relative target is chosen so the pair survives a clone under a different parent, and accepting an absolute path that resolves to the same inode today would let that decision rot silently. Added after a shared ledger reverted from a symlink to a regular file and forked for a full day while every content-level probe stayed green — an alias that loses its alias-ness keeps WORKING, so only the inode type tells you. lstat-only, so unlike repos/skills-lint/two-homes this is safe on the launchd leg under TCC.",
+  "aliases": [
+    { "path": "~/src/example-workspace/docs/found-issues.md", "target": "../../skill-packs/docs/found-issues.md" }
+  ],
+
+  "_repos": "priority orders the report only — it NEVER changes a severity. expectUpstream defaults to true; only an explicit false opts out, so a row that simply forgot the key still gets policed. detachedOk defaults to false and takes a LITERAL true (a truthy typo like \"yes\" does not opt in): it silences the upstream red only for a repo whose HEAD is genuinely detached — a pinned checkout, a parked bisect, a release tag kept out — which otherwise sits at a permanent, unfixable red. It does NOT cover a branch that merely has no upstream; that stays red because it has a one-command fix.",
+  "repos": [
+    { "name": "example-app", "path": "~/src/example-app", "priority": 1, "expectUpstream": true },
+    { "name": "example-svc", "path": "~/src/example-app/example-svc", "priority": 1, "expectUpstream": true },
+    { "name": "example-ui", "path": "~/src/example-app/example-ui", "priority": 1, "expectUpstream": true },
+    { "name": "example-api", "path": "~/src/example-api", "priority": 2, "expectUpstream": true },
+    { "name": "example-web", "path": "~/src/example-web", "priority": 2, "expectUpstream": true },
+    { "name": "example workspace", "path": "~/src/example workspace", "priority": 3, "expectUpstream": true },
+    {
+      "name": "example-tool",
+      "path": "~/src/example-tool",
+      "priority": 3,
+      "expectUpstream": false,
+      "note": "A row that opts out of the upstream check, with the cost written down: the REMOTE exists, but the local branch has no tracking ref, so `git rev-parse @{u}` genuinely answers 'no upstream configured'. false avoids a permanent red for a one-command fix. COST: repos.js returns early on the no-upstream branch, so this repo's unpushed-commit count is UNMEASURED until `git push -u origin main` — flip this to true the moment that runs."
+    }
+  ],
+
+  "_orgOwnedRepos": "tier2/unpushed-runsheet.js: repo NAMES (matching repos[].name) whose remote is a shared org, not a personal account. Every unpushed row is routed to the operator regardless; these are flagged so the run-sheet reader sees the elevated blast radius of a push. Absent or empty means no repo is flagged, which is correct for a personal-remotes-only box.",
+  "orgOwnedRepos": ["example-app", "example-svc", "example-ui"],
+
+  "_memoryProjectDir": "The project whose Claude Code memory index checks/residue.js watches for the 200-line ceiling. Claude Code names that directory after the project's ABSOLUTE path with every separator turned into a dash, so the check DERIVES `~/.claude/projects/<slug>/memory/MEMORY.md` from this value at runtime instead of carrying a machine-specific literal. Absent, the default resolves under the home directory, does not exist, and the probe reports an explicit yellow rather than a quiet pass.",
+  "memoryProjectDir": "~/src/example-workspace",
+
+  "_skillDirAllowlist": "Directories under ~/.claude/skills that are pack CONTAINERS, not skills — they legitimately have no SKILL.md. Anything not listed that lacks a SKILL.md gets a yellow, which is the point: a skill directory that never loads looks identical to one that does.",
+  "skillDirAllowlist": ["auto-generated"],
+
+  "_dirtyExempt": "Repo-relative paths in the harness repo that are DERIVED — regenerated by design, therefore permanently dirty and a permanent WARN if reported. Silenced, never uncounted: they stay in `inspected` and the run report lists this array every time.",
+  "dirtyExempt": ["rules/generated-example.md"],
+
+  "_registryPaths": "SESSION-LEG ONLY — surfaces 1/2 walk the workspace roots, and a launchd readdir wedges under TCC anywhere the job has no grant. registryFile: the markdown file whose project tables (## Projects plus its ### Projects outside subsection) declare every repo; a row whose path is gone is RED, because the registry that loads into every session now states a false premise. roots: dirs walked one level deep for git repos with no row (YELLOW — a fresh checkout is expected-transient and must not page). orcaData: an external project store; a .repos[].path that is gone is YELLOW. ignoreDirs matches exact names AND prefixes (.wt-, so worktree dirs never count). knownUnregistered: absolute paths intentionally without a row.",
+  "registryPaths": {
+    "registryFile": "~/src/example-workspace/CLAUDE.md",
+    "roots": ["~/src/example-workspace", "~/src"],
+    "orcaData": "~/Library/Application Support/example-orchestrator/projects.json",
+    "ignoreDirs": ["Archives", ".references", ".git", "node_modules", ".venv", ".wt-", "assets"],
+    "knownUnregistered": []
+  }
+}

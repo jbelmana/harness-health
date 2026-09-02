@@ -1,0 +1,7 @@
+{
+  "session_id": "smoke-test",
+  "transcript_path": "/dev/null",
+  "cwd": "/tmp",
+  "hook_event_name": "SessionStart",
+  "source": "startup"
+}

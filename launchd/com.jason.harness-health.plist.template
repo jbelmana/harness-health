@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- TEMPLATE, not an installable plist. `__HH_DIR__` is substituted with this clone's absolute
+     path by install.sh, which writes the result to state/ and installs THAT. Shipping a plist with
+     baked-in absolute paths meant a clone anywhere else bootstrapped a job pointing at a script
+     that was not its own — launchd reported it healthy right up until 09:03, when it silently
+     exec'd the wrong file (or nothing). Generation makes the paths correct by construction. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.jason.harness-health</string>
+
+  <!-- Absolute, every one of them: a launchd job has no cwd worth trusting and no shell profile.
+       /bin/bash rather than the script's own shebang so the interpreter is pinned here too. -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>__HH_DIR__/bin/sentinel.sh</string>
+    <string>--leg=launchd</string>
+  </array>
+
+  <key>WorkingDirectory</key>
+  <string>__HH_DIR__</string>
+
+  <!-- 09:03 daily. Off the hour deliberately: the top of the hour is where every other scheduled
+       job on this box piles up, and a sentinel that competes for I/O with them measures them. -->
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key><integer>9</integer>
+    <key>Minute</key><integer>3</integer>
+  </dict>
+
+  <!-- No RunAtLoad. With a calendar interval it would fire on every bootstrap and every login,
+       which turns "the sentinel ran" into evidence of nothing. Force a run with:
+       launchctl kickstart -k gui/$(id -u)/com.jason.harness-health -->
+
+  <!-- sentinel.sh writes its own log; these two catch what escapes it — a failed spawn, a bash
+       syntax error, anything before the script's first redirect. launchd will NOT create the
+       directory, so install.sh (and sentinel.sh) mkdir -p logs/ first. -->
+  <key>StandardOutPath</key>
+  <string>__HH_DIR__/logs/launchd.out</string>
+  <key>StandardErrorPath</key>
+  <string>__HH_DIR__/logs/launchd.err</string>
+
+  <!-- PATH only. Secrets live in the 0600 .env that sentinel.sh sources — a 0600 file, never this plist:
+       a plist is world-readable and lands in ~/Library/LaunchAgents, which is backed up. -->
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/bin:/bin</string>
+  </dict>
+</dict>
+</plist>
