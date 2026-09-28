@@ -11,7 +11,7 @@ LOCK="$HH/state/.lock"; LOG="$HH/logs/sentinel.log"
 # Pinned, not inherited. launchd hands a job a three-entry PATH that has never sourced .zshrc, and
 # mise's node lives nowhere on it (reference_mise_node_not_on_hook_path). node is invoked absolutely
 # below regardless; this pin is for the git/launchctl/rg the checks shell out to.
-PATH="/opt/homebrew/bin:/usr/bin:/bin"; export PATH
+. "$HH/lib/shell-runtime.sh" || exit 78
 unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN   # precedence trap — spec decision 8
 # state/ and logs/ are gitignored, so a fresh clone has neither, and launchd does NOT create the
 # directory behind StandardOutPath — it fails the spawn instead. Made before anything writes.
@@ -70,7 +70,7 @@ trap 'if [ -n "${node_pid:-}" ]; then kill -9 "$node_pid" 2>/dev/null; fi; rmdir
 # `state = running` forever. macOS ships no timeout(1), so: background, poll, kill.
 # 124 is timeout(1)'s convention, and it is the ONLY code this system uses for "did not finish".
 TIMEOUT="${HH_TIMEOUT_SEC:-300}"   # a full session-leg sweep measures ~1.4s; 300 is not a budget
-/opt/homebrew/bin/node "$HH/bin/run-checks.js" "$@" >> "$LOG" 2>&1 &
+"$NODE_BIN" "$HH/bin/run-checks.js" "$@" >> "$LOG" 2>&1 &
 node_pid=$!
 waited=0
 while kill -0 "$node_pid" 2>/dev/null && [ "$waited" -lt "$TIMEOUT" ]; do sleep 1; waited=$((waited + 1)); done

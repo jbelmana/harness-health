@@ -60,7 +60,8 @@ function schedule(root, shell, leg, debounce) {
 function worker(job) {
   let before;
   try { before = evidence(job.root, job.leg); } catch { before = []; }
-  const child = spawn(job.shell, [job.script, ...(job.leg === 'session' ? ['--leg=session'] : [])], { stdio: 'ignore', detached: true });
+  const child = spawn(job.shell, [job.script, ...(job.leg === 'session' ? ['--leg=session'] : [])], { stdio: 'ignore', detached: true,
+    env: { ...process.env, HH_NODE_BIN: process.execPath } });
   let done = false;
   const timer = setTimeout(() => { try { process.kill(-child.pid, 'SIGKILL'); } catch {} }, 330000);
   function finish(code, reason) {

@@ -14,7 +14,7 @@
 # line naming the fix is what happens instead of silence.
 set -u
 HH="$(cd "$(dirname "$0")/.." && pwd)" || exit 78
-PATH="/opt/homebrew/bin:/usr/bin:/bin"; export PATH
+. "$HH/lib/shell-runtime.sh" || exit 78
 unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN
 mkdir -p "$HH/state" "$HH/logs" || exit 78
 LOG="$HH/logs/closeout-truth.log"; : >> "$LOG"
@@ -38,9 +38,8 @@ if ! mkdir "$LOCK" 2>/dev/null; then
 fi
 trap 'rmdir "$LOCK" 2>/dev/null' EXIT
 
-# node pinned absolutely: launchd PATH never sourced .zshrc, and /opt/homebrew/bin/node is the
-# hand-linked mise node every hook on this box already depends on.
-/opt/homebrew/bin/node "$HH/tier2/closeout-truth.js" >> "$LOG" 2>&1 &
+# Interpreter selected and validated before PATH restriction; Mac keeps its historical pin.
+"$NODE_BIN" "$HH/tier2/closeout-truth.js" >> "$LOG" 2>&1 &
 PID=$!
 # macOS ships no `timeout`; poll-and-kill is the portable bound. 180s is ~20x the measured 8s run.
 WAITED=0

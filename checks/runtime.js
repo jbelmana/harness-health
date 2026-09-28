@@ -16,7 +16,17 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 
-const DEFAULT_INTERPRETERS = ['/opt/homebrew/bin/node', '/opt/homebrew/bin/npm', '/opt/homebrew/bin/npx'];
+function defaultInterpreters(platform = process.platform, node = process.execPath, search = process.env.PATH || '') {
+  if (platform === 'darwin') return ['/opt/homebrew/bin/node', '/opt/homebrew/bin/npm', '/opt/homebrew/bin/npx'];
+  const dirs = [path.dirname(node), ...search.split(path.delimiter).filter(p => path.isAbsolute(p))];
+  return [node, ...['npm', 'npx'].map(name => {
+    for (const dir of dirs) {
+      const candidate = path.join(dir, name);
+      try { fs.lstatSync(candidate); return candidate; } catch { /* try the next native path */ }
+    }
+    return path.join(path.dirname(node), name); // missing remains an explicit finding
+  })];
+}
 const CMD_KEY_MAX = 120;                 // mirrors hooks.js so a command keys identically in both
 
 // ANCHORED ON THE PLUGIN CACHE ROOT: `/plugins/cache/<marketplace>/<name>/<semver>/`. A bare
@@ -42,7 +52,7 @@ function firstLine(e) { return String((e && e.message) || e).split('\n')[0]; }
 // lstatSync, never existsSync: existsSync FOLLOWS the link, so a dangling symlink reports as
 // "missing" and the operator reads the wrong kill class at 3am. lstat separates the two.
 function symlinkChain(paths) {
-  const list = (paths && paths.length) ? paths : DEFAULT_INTERPRETERS;
+  const list = (paths && paths.length) ? paths : defaultInterpreters();
   const findings = [];
   let inspected = 0;
   for (const p of list) {
@@ -236,3 +246,5 @@ module.exports.symlinkChain = symlinkChain;
 module.exports.pinDrift = pinDrift;
 module.exports.findPins = findPins;
 module.exports.readInstalledVersions = readInstalledVersions;
+
+module.exports.defaultInterpreters = defaultInterpreters;
