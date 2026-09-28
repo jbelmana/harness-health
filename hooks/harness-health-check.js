@@ -10,12 +10,12 @@
 //                ~/Desktop for the same reason.
 // Contract with the harness: never throw, never block, always exit 0, and finish well inside the
 // wired 10s timeout — every stage is isolated, every git call is bounded, and the spawn is detached
-// with no stdio. Nothing here writes to stdout: SessionStart stdout is injected into the session's
-// context, and this hook has nothing to say to the model.
+// with no inherited stdio. Unavailable health state is emitted to stdout for SessionStart
+// context as well as stderr; completion receipts never imply all checks passed.
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
-const { spawn, execFileSync } = require('node:child_process');
+const { execFileSync } = require('node:child_process');
 
 // SMOKE GUARD — literally the first statement after the requires, before any read, write, git probe
 // or spawn. checks/hooks.js EXECUTES this file: config.smokeExec names it, and it is the ONE
@@ -43,7 +43,6 @@ const HH = process.env.HH_HOOK_ROOT || path.join(os.homedir(), 'src', 'harness-h
 // anyone who has no such repo; an invented path would create directories in someone's home.
 const WORKSPACE = process.env.HH_MIRROR_ROOT || '';
 const SHELL = process.env.HH_HOOK_SHELL || '/bin/bash';
-const STAMP = path.join(HH, 'state', 'last-session-run');
 const HB = path.join(HH, 'state', 'heartbeat.json');
 const MIRROR_SRC = path.join(HH, 'state', 'pending-mirror');
 // Repo-relative, and it is ALSO the git pathspec — which is why it is lowercase while the design
@@ -63,7 +62,6 @@ const DEBOUNCE_MS = 24 * 3.6e6;
 // was to grant FDA to that node binary, but it is a hand-linked version-manager symlink -- an
 // upgrade moves the target and silently voids the grant, and the grant would cover every hook on
 // the box. A session inherits the operator's own TCC context and needs no grant at all.
-const CLOSEOUT_STAMP = path.join(HH, 'state', 'last-closeout-run');
 // WEEKLY, matching the cadence the retired launchd job held (Mon 09:15). It is the expensive leg:
 // a full transcript sweep and up to 100 gh calls, so it does not belong on the 24h stamp.
 const CLOSEOUT_DEBOUNCE_MS = 7 * 24 * 3.6e6;
@@ -88,7 +86,10 @@ function firstLine(e) { return String((e && e.message) || e).split('\n')[0]; }
 // and the mirror and the spawn both stop happening — the sentinel goes quiet, and the alarm that
 // exists to notice that is the very thing that broke. Each stage now fails alone, and out loud.
 function stage(name, fn) {
-  try { fn(); } catch (e) { process.stderr.write(`harness-health ${name} skipped: ${firstLine(e)}\n`); }
+  try { fn(); } catch (e) {
+    process.stderr.write(`harness-health ${name} skipped: ${firstLine(e)}\n`);
+    process.stdout.write(`HARNESS-HEALTH UNAVAILABLE: ${name} failed; inspect hook diagnostics\n`);
+  }
 }
 
 // Dead-man FIRST — it must fire even when the run itself is debounced, which is nearly every session
@@ -100,13 +101,12 @@ function stage(name, fn) {
 // while the session leg is dead keeps this quiet, and the session-only checks (repos, two-homes,
 // skills-lint) would go unrun without a word. Per-leg freshness is Tier-1.1.
 //
-// KNOWN GAP (Tier-1.1, reported in the T12 report): a SessionStart hook that exits 0 surfaces
-// stdout to the session and stderr only to transcript mode, so this line may reach no human. The
-// design spec §Dead-man puts the loop-closing alarm in morning-brief, which prints into the
-// session — that check, not a channel change here, is the real fix. This stays as the cheap
-// belt-and-braces the brief specifies.
+// SessionStart stdout is injected into model context. Unavailable liveness is
+// repeated there as well as stderr; the hook never reports a healthy sweep merely
+// because the launcher returned zero or a legacy attempt stamp is recent.
 stage('dead-man', () => {
   if (!fs.existsSync(HB)) {
+    process.stdout.write('HARNESS-HEALTH DEAD-MAN: no heartbeat file — sentinel has never run\n');
     process.stderr.write('HARNESS-HEALTH DEAD-MAN: no heartbeat file — sentinel has never run\n');
     return;
   }
@@ -114,10 +114,12 @@ stage('dead-man', () => {
   // Date.parse of a missing or malformed ts is NaN, and `NaN > 48` is FALSE — a truncated heartbeat
   // would read as a healthy one, forever. Unreadable liveness is not liveness.
   if (!Number.isFinite(ageH)) {
+    process.stdout.write('HARNESS-HEALTH DEAD-MAN: heartbeat has no readable ts — treating as dead\n');
     process.stderr.write('HARNESS-HEALTH DEAD-MAN: heartbeat has no readable ts — treating as dead\n');
     return;
   }
   if (ageH > DEAD_MAN_H) {
+    process.stdout.write(`HARNESS-HEALTH DEAD-MAN: last heartbeat ${ageH.toFixed(0)}h ago — sentinel may be dead\n`);
     process.stderr.write(`HARNESS-HEALTH DEAD-MAN: last heartbeat ${ageH.toFixed(0)}h ago — sentinel may be dead\n`);
   }
 });
@@ -202,52 +204,8 @@ stage('mirror', () => {
   for (const c of copied) if (same(c.id, idOf(c.f))) fs.unlinkSync(path.join(MIRROR_SRC, c.f));
 });
 
-// Debounce the real run to once per 24h, then spawn the SESSION leg — the full roster.
-// bin/sentinel.sh is invoked by absolute path but derives its own HH from its location (T11), so a
-// second clone runs against itself; this path decides WHICH sentinel runs, not where it looks.
-stage('spawn', () => {
-  // `Number(...) || 0` and a swallowed read: a missing stamp is the first run ever, and a CORRUPT
-  // stamp yields NaN — `Date.now() - NaN > DEBOUNCE_MS` is false forever, which would silently
-  // retire the session leg with no error anywhere. Both degrade to "run now".
-  let last = 0;
-  try { last = Number(fs.readFileSync(STAMP, 'utf8')) || 0; } catch { last = 0; }
-  if (Date.now() - last < DEBOUNCE_MS) return;
-  fs.mkdirSync(path.dirname(STAMP), { recursive: true });
-  // Stamped BEFORE the spawn: a sentinel that fails to start must not be re-attempted at every
-  // session start for the rest of the day. The dead-man above is what notices that it never ran.
-  fs.writeFileSync(STAMP, String(Date.now()));
-  // A detached spawn with stdio:'ignore' of a script that is not there fails INSIDE the child: bash
-  // exits 127 into a void, nothing is written, and the session leg retires itself in total silence
-  // until the dead-man notices days later. The installed copy of this hook cannot find the clone
-  // from __dirname, so a wrong HH_HOOK_ROOT is the likeliest misconfiguration there is — checked
-  // here, where the fix (one env var in the settings.json hook command) can actually be named.
-  const sentinel = path.join(HH, 'bin', 'sentinel.sh');
-  if (!fs.existsSync(sentinel)) {
-    process.stderr.write(`harness-health: no sentinel at ${sentinel} — set HH_HOOK_ROOT on this hook's command to your clone\n`);
-    return;
-  }
-  const child = spawn(SHELL, [sentinel, '--leg=session'],
-    { detached: true, stdio: 'ignore' });
-  // An unlistened 'error' (the interpreter itself missing or not executable) is an UNCAUGHT
-  // exception — a stack trace on every session start, from the hook whose contract is never to throw.
-  child.on('error', e => process.stderr.write(`harness-health spawn failed: ${firstLine(e)}\n`));
-  child.unref();
-});
-
-// Its own stamp, never the sentinel's: the two cadences are 24h and 7d, and sharing one stamp
-// would either run closeout-truth daily or hold the sentinel back for a week. Same corrupt-stamp
-// degradation as above -- unreadable or NaN means "run now", because the failure that must never
-// happen silently is the leg quietly retiring itself.
-stage('closeout', () => {
-  let last = 0;
-  try { last = Number(fs.readFileSync(CLOSEOUT_STAMP, 'utf8')) || 0; } catch { last = 0; }
-  if (Date.now() - last < CLOSEOUT_DEBOUNCE_MS) return;
-  fs.mkdirSync(path.dirname(CLOSEOUT_STAMP), { recursive: true });
-  fs.writeFileSync(CLOSEOUT_STAMP, String(Date.now()));
-  // The SAME weekly script the launchd job ran, not a bare node call: it owns the lock with atomic
-  // reclaim, the 180s watchdog and the log that survives. Only the trigger moved.
-  const child = spawn(SHELL, [path.join(HH, 'bin', 'closeout-truth-weekly.sh')],
-    { detached: true, stdio: 'ignore' });
-  child.on('error', e => process.stderr.write(`harness-health closeout spawn failed: ${firstLine(e)}\n`));
-  child.unref();
-});
+// Both legs retain their historical attempt throttles, but only the detached worker
+// can record success after exit zero AND fresh report evidence. Missing scripts are
+// surfaced before debounce, including on machines with stale imported attempt stamps.
+stage('spawn', () => require('./health-run-receipt.js').schedule(HH, SHELL, 'session', DEBOUNCE_MS));
+stage('closeout', () => require('./health-run-receipt.js').schedule(HH, SHELL, 'closeout', CLOSEOUT_DEBOUNCE_MS));

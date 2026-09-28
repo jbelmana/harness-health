@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs'); const path = require('node:path');
-const { world, runHook, beat, freshStamp, gitLines, report, appears } = require('./helpers/hook-world.js');
+const { world, runHook, beat, freshStamp, freshCoStamp, gitLines, report, appears } = require('./helpers/hook-world.js');
 
 // The SessionStart hook's DAILY half, driven AS A CHILD PROCESS: the smoke guard, the dead-man, the
 // 24h debounce and the report mirror. The weekly closeout leg is in
@@ -11,7 +11,7 @@ test('the smoke guard exits before it reads, writes, gits or spawns ANYTHING', a
   // This is the recursion breaker, not a speed guard: checks/hooks.js smoke-execs this very file on
   // every sentinel run, so a guard that ran even one stage would mirror the in-flight run's reports
   // and start a second sentinel from inside the first.
-  const w = world();
+  const w = world(); freshCoStamp(w);
   report(w, '2030-08-13-session.md');
   beat(w, new Date(Date.now() - 9 * 24 * 3.6e6).toISOString());   // ancient: dead-man WOULD fire
   const r = runHook(w, { HARNESS_HEALTH_SMOKE: '1' });
@@ -25,7 +25,7 @@ test('the smoke guard exits before it reads, writes, gits or spawns ANYTHING', a
 });
 
 test('dead-man: absent, unparseable and stale heartbeats all speak; a fresh one is silent', () => {
-  const w = world();
+  const w = world(); freshCoStamp(w);
   freshStamp(w);                                   // isolate the alarm from the spawn
   assert.match(runHook(w).stderr, /DEAD-MAN: no heartbeat file — sentinel has never run/);
 
@@ -43,7 +43,7 @@ test('dead-man: absent, unparseable and stale heartbeats all speak; a fresh one 
 });
 
 test('a corrupt debounce stamp means RUN NOW — never a silently retired sentinel', async () => {
-  const w = world();
+  const w = world(); freshCoStamp(w);
   beat(w, new Date().toISOString());
   fs.writeFileSync(w.stamp, 'not-a-number');       // Number(...) ⇒ NaN ⇒ the comparison is false forever
   const r = runHook(w);
@@ -54,7 +54,7 @@ test('a corrupt debounce stamp means RUN NOW — never a silently retired sentin
 });
 
 test('a fresh stamp spawns nothing, and the dead-man still fires through the debounce', async () => {
-  const w = world();
+  const w = world(); freshCoStamp(w);
   beat(w, new Date(Date.now() - 3 * 24 * 3.6e6).toISOString());
   freshStamp(w);
   const before = fs.readFileSync(w.stamp, 'utf8');
@@ -65,18 +65,18 @@ test('a fresh stamp spawns nothing, and the dead-man still fires through the deb
 });
 
 test('an unspawnable interpreter is one stderr line and exit 0, never a stack trace', async () => {
-  const w = world();
+  const w = world(); freshCoStamp(w);
   beat(w, new Date().toISOString());
   const r = runHook(w, { HH_HOOK_SHELL: path.join(w.root, 'no-such-shell') });
   assert.equal(r.status, 0);
-  assert.match(r.stderr, /harness-health spawn failed: /);
+  assert.match(r.stderr, /session: child interpreter unavailable/);
   assert.ok(!r.stderr.includes('    at '), 'the hook whose contract is never to throw printed a stack');
   assert.ok(fs.existsSync(w.stamp), 'the stamp must still be written — a failed start is not a retry loop');
   assert.equal(await appears(w.ran, 300), false);
 });
 
 test('mirror: copy → commit → unlink, with the argv discipline both measured defects require', () => {
-  const w = world();
+  const w = world(); freshCoStamp(w);
   beat(w, new Date().toISOString());
   freshStamp(w);
   report(w, '2030-08-13-session.md');
@@ -101,7 +101,7 @@ test('mirror: copy → commit → unlink, with the argv discipline both measured
 // replaces a report the hook has already copied. The old code unlinked by NAME and destroyed that
 // replacement unmirrored, then stepped over the gap on the next run's "nothing pending" early-out.
 test('mirror: a report replaced mid-flight is left pending, never unlinked unmirrored', () => {
-  const w = world();
+  const w = world(); freshCoStamp(w);
   beat(w, new Date().toISOString());
   freshStamp(w);
   const name = '2030-08-13-launchd.md';
@@ -123,7 +123,7 @@ test('mirror: a report replaced mid-flight is left pending, never unlinked unmir
 });
 
 test('a byte-identical re-mirror commits nothing and still clears the pending original', () => {
-  const w = world();
+  const w = world(); freshCoStamp(w);
   beat(w, new Date().toISOString());
   freshStamp(w);
   report(w, '2030-08-13-session.md');
@@ -134,7 +134,7 @@ test('a byte-identical re-mirror commits nothing and still clears the pending or
 });
 
 test('a git failure orphans nothing: the report stays pending and the next run sweeps it up', async () => {
-  const w = world();
+  const w = world(); freshCoStamp(w);
   beat(w, new Date().toISOString());
   freshStamp(w);
   report(w, '2030-08-13-session.md');
@@ -161,7 +161,7 @@ test('a git failure orphans nothing: the report stays pending and the next run s
 });
 
 test('a fresh clone with nothing pending never invokes git at all', () => {
-  const w = world();
+  const w = world(); freshCoStamp(w);
   beat(w, new Date().toISOString());
   freshStamp(w);
   assert.equal(runHook(w).stderr, '', 'an empty mirror must be silent');

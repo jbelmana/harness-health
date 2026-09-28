@@ -50,5 +50,5 @@ test('an unspawnable shell costs the closeout leg one stderr line, not a stack t
   beat(w, new Date().toISOString());
   const r = runHook(w, { HH_HOOK_SHELL: path.join(w.root, 'no-such-shell') });
   assert.equal(r.status, 0, 'the hook contract is exit 0, always');
-  assert.match(r.stderr, /closeout spawn failed: /);
+  assert.match(r.stderr, /closeout: child interpreter unavailable/);
 });
