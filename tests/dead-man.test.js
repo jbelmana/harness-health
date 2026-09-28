@@ -55,9 +55,8 @@ test('a heartbeat backdated 3 days raises DEAD-MAN on stderr', () => {
   // The measured age must be reported, not just the word: an alarm that says "may be dead" without
   // saying how long is one the operator has to go investigate before they can even triage it.
   assert.match(r.stderr, /last heartbeat 7[0-9]h ago/);
-  // stdout is injected into the session's context. This hook has nothing to say to the model, and a
-  // dead-man line arriving as model context instead of operator output is a different bug.
-  assert.strictEqual(r.stdout, '');
+  // Unavailable liveness must also reach SessionStart context; stderr alone can be hidden.
+  assert.match(r.stdout, /HARNESS-HEALTH DEAD-MAN/);
 });
 
 test('a fresh heartbeat stays silent — the assertion above discriminates', () => {

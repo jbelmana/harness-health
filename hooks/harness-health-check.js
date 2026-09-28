@@ -26,6 +26,24 @@ const { execFileSync } = require('node:child_process');
 // `node --check` accepts it on node 24, the interpreter the wired command pins.
 if (process.env.HARNESS_HEALTH_SMOKE === '1') { process.stderr.write('smoke ok\n'); return; }
 
+// Explicit local-only mode returns BEFORE every full-sentinel/mirror/weekly stage.
+if (process.env.HH_LOCAL_ONLY !== undefined && process.env.HH_LOCAL_ONLY !== '1') {
+  process.stdout.write('HARNESS-HEALTH UNAVAILABLE: invalid HH_LOCAL_ONLY; refusing full-mode fallback\n'); return;
+}
+if (process.env.HH_LOCAL_ONLY === '1') {
+  try {
+    if (!process.env.HH_HOOK_ROOT || !path.isAbsolute(process.env.HH_HOOK_ROOT)) throw new Error('root required');
+    const output = execFileSync(process.execPath, [path.join(process.env.HH_HOOK_ROOT, 'bin/run-checks.js'), '--local-only'], {
+      encoding: 'utf8', timeout: 7000, killSignal: 'SIGKILL', stdio: ['ignore', 'pipe', 'pipe'], env: process.env,
+    });
+    process.stdout.write(output);
+  } catch (e) {
+    if (e.status === 2 && e.stdout) process.stdout.write(e.stdout);
+    else process.stdout.write('HARNESS-HEALTH UNAVAILABLE: local-only runner/config/evidence unavailable\n');
+  }
+  return;
+}
+
 // TEST SEAMS — four env overrides, each defaulting to the production path, each read exactly once.
 // They exist because the branches that matter most here are the ones a healthy box never takes: an
 // unparseable heartbeat, a corrupt stamp, a git that fails mid-mirror, a child that cannot be

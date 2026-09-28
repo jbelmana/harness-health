@@ -125,3 +125,32 @@ load-bearing is in the code: every check carries a WHY block naming the incident
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+### Linux local-only session report
+
+`node bin/run-checks.js --local-only` is an explicitly **PARTIAL**, local report.
+It requires absolute `HH_CONFIG` and `HH_STATE` paths. It never falls back to the
+shipped example and rejects other action flags, including `--promote`.
+
+The private JSON roster must declare `mode: "linux-local-only"`, a nonempty
+`interpreterPaths` array of absolute paths, a nonempty `files` array of
+`{path: absolutePath, kind: "json" | "file"}`, and a nonempty `units` array of
+`{scope: "user" | "system", name: unitName}`. Unit names must end in `.service`
+or `.timer`. Use actual inventoried paths/units; no roster is inferred.
+
+Only path/file reads and bounded `/usr/bin/systemctl show` queries run. There is
+no hook execution, inference, network request, notification, weekly closeout,
+manifest promotion, registry reconciliation, repository operation or report
+mirror. The only writes are `local-only.json` and `local-only.md` evidence under
+`HH_STATE`. JSON files receive bounded object-format validation; other files are
+checked for readability only. Inactive services are availability warnings, not
+automatic repair requests. The report always labels its scope PARTIAL, even
+when every selected check passes, and lists unsupported surfaces.
+
+For the installed SessionStart hook, explicitly set `HH_LOCAL_ONLY=1`,
+`HH_HOOK_ROOT` to this reviewed source installation, and the same `HH_CONFIG` /
+`HH_STATE`. This returns before the full sentinel, mirror and weekly stages.
+An invalid local-only switch refuses full-mode fallback. A seven-second hook
+budget bounds the report; a missing runner/config or failed evidence write
+produces a visible unavailable message. Full mode and its existing macOS
+behavior are unchanged when the switch is absent.

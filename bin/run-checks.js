@@ -1,5 +1,12 @@
 #!/usr/bin/env node
 'use strict';
+// Terminal local-only branch: never load the normal notifier, registry, hook
+// smoke probes or remote closeout. Explicit scope and evidence remain PARTIAL.
+if (process.argv.includes('--local-only')) {
+  try { process.exitCode = require('../lib/local-only.js').run(process.argv.slice(2)); }
+  catch { process.stdout.write('HARNESS-HEALTH UNAVAILABLE: local-only evidence could not be completed\n'); process.exitCode = 78; }
+  return;
+}
 // The sentinel's entry point. Runs one LEG of checks, writes the daily report, diffs the finding
 // registry, stamps a heartbeat, and says one line out loud — then exits with a code the caller can
 // act on. Rendering lives in lib/report.js; this file decides what runs and what the run is worth.
